@@ -31,7 +31,7 @@ jobs:
         timeout-minutes: 15
         shell: bash
         run: |
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
+          if [[ "$RUNNER_OS" != "Linux" ]]; then
             cargo test --workspace --locked -- --test-threads=1
           else
             cargo test --workspace --locked
