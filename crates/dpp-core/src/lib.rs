@@ -22,6 +22,7 @@ pub mod pack_manifest;
 pub mod pack_meta;
 pub mod paths;
 pub mod protocol;
+pub mod source;
 
 pub use applied::AppliedFile;
 pub use error::{DppError, DppResult};
@@ -50,8 +51,9 @@ pub use pack_meta::{
     Features, Filter, FilterBlock, FormatValue, LegacyFormats, OverlayEntry, Overlays,
     PACK_META_FILE, PackMeta, PackSection,
 };
-pub use paths::{WorldPaths, archive_cache_path, cache_dir};
+pub use paths::{WorldPaths, archive_cache_path, cache_dir, config_dir, sources_config_path};
 pub use protocol::{
     AdapterEvent, AdapterManifest, AdapterSection, AdapterSession, MAX_EVENT_BYTES,
     MAX_PAYLOAD_BYTES, PROTOCOL_ID, ProtocolError,
 };
+pub use source::{DEFAULT_SOURCE_PRIORITY, SourceConfig, SourceType, SourcesConfig};

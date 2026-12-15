@@ -1315,3 +1315,84 @@ fn add_offline_requires_metadata_cache() {
         .failure()
         .stderr(predicate::str::contains("metadata cache is missing"));
 }
+
+#[test]
+fn source_list_add_remove_manage_config() {
+    let config_home = tempfile::tempdir().unwrap();
+    let config_path = config_home.path().join("dpp/sources.toml");
+
+    dpp()
+        .args(["source", "list"])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("modrinth"));
+
+    dpp()
+        .args([
+            "source",
+            "add",
+            "private",
+            "--type",
+            "static",
+            "--url",
+            "https://example.invalid/index.json",
+            "--priority",
+            "20",
+        ])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("added source private"));
+
+    dpp()
+        .args(["source", "list", "--json"])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"name\": \"private\""))
+        .stdout(predicate::str::contains("\"type\": \"static\""));
+
+    dpp()
+        .args([
+            "source",
+            "add",
+            "private",
+            "--type",
+            "static",
+            "--url",
+            "https://example.invalid/index.json",
+        ])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("source already exists"));
+
+    dpp()
+        .args(["source", "add", "broken", "--type", "static"])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("static source requires --url"));
+
+    assert!(
+        fs::read_to_string(&config_path)
+            .unwrap()
+            .contains("name = \"private\"")
+    );
+
+    dpp()
+        .args(["source", "remove", "private"])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("removed source private"));
+
+    dpp()
+        .args(["source", "list", "--json"])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"name\": \"modrinth\""))
+        .stdout(predicate::str::contains("private").not());
+}

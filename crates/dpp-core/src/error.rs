@@ -27,6 +27,15 @@ pub enum DppError {
     #[error("dpp state directory is missing: {0}")]
     StateDirMissing(PathBuf),
 
+    #[error("invalid source {name}: {reason}")]
+    SourceInvalid { name: String, reason: String },
+
+    #[error("source already exists: {0}")]
+    SourceExists(String),
+
+    #[error("source not found: {0}")]
+    SourceMissing(String),
+
     #[error("failed to determine current directory: {source}")]
     CurrentDir {
         #[source]

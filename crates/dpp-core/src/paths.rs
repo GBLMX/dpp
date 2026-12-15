@@ -194,6 +194,28 @@ pub fn cache_dir() -> PathBuf {
     std::env::temp_dir().join("dpp-cache")
 }
 
+/// Global configuration directory (`sources.toml` and other user config live here).
+pub fn config_dir() -> PathBuf {
+    if let Some(path) = std::env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(path).join("dpp");
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Some(path) = std::env::var_os("APPDATA") {
+        return PathBuf::from(path).join("dpp");
+    }
+
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join(".config").join("dpp");
+    }
+
+    std::env::temp_dir().join("dpp-config")
+}
+
+pub fn sources_config_path() -> PathBuf {
+    config_dir().join("sources.toml")
+}
+
 pub fn archive_cache_path(sha512: &str) -> PathBuf {
     cache_dir().join("archives").join(format!("{sha512}.zip"))
 }

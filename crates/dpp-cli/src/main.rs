@@ -5,11 +5,12 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use dpp_core::{
-    AdapterEvent, AdapterManifest, AdapterSession, AppliedFile, BuildPackOptions, DppError,
-    HostLockFile, HostProfile, HostProvidedFile, HostProvidedPack, IndexFile, InstancePaths,
-    LevelInfo, LockFile, PackFormat, PackManifest, WorldManifest, WorldPaths, WorldSection,
+    AdapterEvent, AdapterManifest, AdapterSession, AppliedFile, BuildPackOptions,
+    DEFAULT_SOURCE_PRIORITY, DppError, HostLockFile, HostProfile, HostProvidedFile,
+    HostProvidedPack, IndexFile, InstancePaths, LevelInfo, LockFile, PackFormat, PackManifest,
+    SourceConfig, SourceType, SourcesConfig, WorldManifest, WorldPaths, WorldSection,
     adjacent_server_jar, build_pack, cache_dir, detect_host, detect_pack_format, find_version_jar,
-    inspect_zip, sha512_file,
+    inspect_zip, sha512_file, sources_config_path,
 };
 use dpp_modrinth::{ModrinthClient, default_user_agent};
 use dpp_ops::{AddReport, InstallReport};
@@ -61,6 +62,8 @@ enum Command {
     Host(HostArgs),
     /// Manage instance-level JSON/TOML config patches.
     Config(ConfigArgs),
+    /// Manage package sources.
+    Source(SourceArgs),
     /// Validate adapter manifests and protocol events.
     Adapter(AdapterArgs),
     /// Inspect a local datapack zip against a target format.
@@ -260,6 +263,57 @@ struct ConfigApplyArgs {
 }
 
 #[derive(Debug, Args)]
+struct SourceArgs {
+    #[command(subcommand)]
+    command: SourceCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum SourceCommand {
+    /// List configured package sources.
+    List(SourceListArgs),
+    /// Add a package source.
+    Add(SourceAddArgs),
+    /// Remove a package source.
+    Remove(SourceRemoveArgs),
+}
+
+#[derive(Debug, Args)]
+struct SourceListArgs {
+    /// Print the source list as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct SourceAddArgs {
+    /// Unique source name.
+    name: String,
+
+    /// Source type.
+    #[arg(long = "type", value_parser = ["modrinth", "static"])]
+    kind: String,
+
+    /// Index URL for a static source.
+    #[arg(long, value_name = "URL")]
+    url: Option<String>,
+
+    /// Lower priorities are considered first.
+    #[arg(long, default_value_t = DEFAULT_SOURCE_PRIORITY)]
+    priority: u32,
+
+    /// Add the source disabled.
+    #[arg(long)]
+    disabled: bool,
+}
+
+#[derive(Debug, Args)]
+struct SourceRemoveArgs {
+    /// Source name to remove.
+    name: String,
+}
+
+#[derive(Debug, Args)]
 struct AdapterArgs {
     #[command(subcommand)]
     command: AdapterCommand,
@@ -341,6 +395,7 @@ fn run(cli: Cli) -> Result<()> {
     match command {
         Command::Host(args) => host_command(server_root.as_deref(), args),
         Command::Config(args) => config_command(server_root.as_deref(), args),
+        Command::Source(args) => source_command(args),
         Command::Adapter(args) => adapter_command(args),
         Command::New(args) => new_project(args),
         Command::BuildPack(args) => build_pack_command(args),
@@ -368,6 +423,7 @@ fn run(cli: Cli) -> Result<()> {
                 Command::Snapshot(args) => snapshot_command(&paths, args),
                 Command::Host(_)
                 | Command::Config(_)
+                | Command::Source(_)
                 | Command::Adapter(_)
                 | Command::New(_)
                 | Command::BuildPack(_)
@@ -553,6 +609,61 @@ fn init_world(paths: &WorldPaths, args: InitArgs) -> Result<()> {
     println!("initialized dpp world at {}", paths.root().display());
     println!("  manifest: {}", paths.manifest().display());
     println!("  state:    {}", paths.state_dir().display());
+    Ok(())
+}
+
+fn source_command(args: SourceArgs) -> Result<()> {
+    let path = sources_config_path();
+    match args.command {
+        SourceCommand::List(args) => {
+            let config = SourcesConfig::load(&path)?;
+            let sources = config.ordered();
+            if args.json {
+                println!("{}", serde_json::to_string_pretty(&sources)?);
+                return Ok(());
+            }
+            if sources.is_empty() {
+                println!("no sources configured");
+                return Ok(());
+            }
+            println!(
+                "{:<24} {:<10} {:>8} {:<8} URL",
+                "NAME", "TYPE", "PRIORITY", "ENABLED"
+            );
+            for source in sources {
+                println!(
+                    "{:<24} {:<10} {:>8} {:<8} {}",
+                    source.name,
+                    source.kind.as_str(),
+                    source.priority,
+                    source.enabled,
+                    source.url.as_deref().unwrap_or("-")
+                );
+            }
+        }
+        SourceCommand::Add(args) => {
+            let mut config = SourcesConfig::load(&path)?;
+            let kind = args
+                .kind
+                .parse::<SourceType>()
+                .map_err(anyhow::Error::msg)?;
+            config.add(SourceConfig::new(
+                args.name.clone(),
+                kind,
+                args.url,
+                args.priority,
+                !args.disabled,
+            ))?;
+            config.save(&path)?;
+            println!("added source {}", args.name);
+        }
+        SourceCommand::Remove(args) => {
+            let mut config = SourcesConfig::load(&path)?;
+            config.remove(&args.name)?;
+            config.save(&path)?;
+            println!("removed source {}", args.name);
+        }
+    }
     Ok(())
 }
 
