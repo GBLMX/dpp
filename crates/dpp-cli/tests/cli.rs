@@ -1396,3 +1396,94 @@ fn source_list_add_remove_manage_config() {
         .stdout(predicate::str::contains("\"name\": \"modrinth\""))
         .stdout(predicate::str::contains("private").not());
 }
+
+#[test]
+fn add_and_offline_install_from_static_source() {
+    let world = world();
+    let assets = tempfile::tempdir().unwrap();
+    let archive_path = assets.path().join("demo.zip");
+    write_pack_zip(
+        &archive_path,
+        r#"{"pack":{"description":"static","min_format":[121,0],"max_format":[121,0]}}"#,
+    );
+    let archive_bytes = fs::read(&archive_path).unwrap();
+    let sha512 = dpp_core::sha512_bytes(&archive_bytes);
+    let archive_url = format!("file://{}", archive_path.display());
+    let index_path = assets.path().join("index.json");
+    let index = serde_json::json!([{
+        "id": "local:demo",
+        "version": "1.0.0",
+        "url": archive_url,
+        "sha512": sha512,
+        "size": archive_bytes.len(),
+        "min_format": [121, 0],
+        "max_format": [121, 0],
+        "load_weight": 20,
+        "yanked": false
+    }]);
+    fs::write(&index_path, serde_json::to_string(&index).unwrap()).unwrap();
+    let index_url = format!("file://{}", index_path.display());
+    let config_home = assets.path().join("config");
+    let cache_home = assets.path().join("cache");
+    let world_path = world.path().to_str().unwrap();
+
+    dpp()
+        .args(["--world", world_path, "init"])
+        .env("XDG_CONFIG_HOME", &config_home)
+        .env("XDG_CACHE_HOME", &cache_home)
+        .assert()
+        .success();
+    dpp()
+        .args([
+            "source",
+            "add",
+            "private",
+            "--type",
+            "static",
+            "--url",
+            &index_url,
+            "--priority",
+            "20",
+        ])
+        .env("XDG_CONFIG_HOME", &config_home)
+        .assert()
+        .success();
+    dpp()
+        .args(["--world", world_path, "add", "local:demo"])
+        .env("XDG_CONFIG_HOME", &config_home)
+        .env("XDG_CACHE_HOME", &cache_home)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("installed local:demo 1.0.0"));
+
+    let lock = fs::read_to_string(world.path().join(".dpp/lock.toml")).unwrap();
+    assert!(lock.contains("id = \"local:demo\""));
+    assert!(lock.contains("source = \"private\""));
+    assert!(lock.contains("load_weight = 20"));
+    let install_dir = world.path().join("datapacks/0020_local_demo");
+    assert!(install_dir.is_dir());
+
+    dpp()
+        .args(["--world", world_path, "update", "--offline"])
+        .env("XDG_CONFIG_HOME", &config_home)
+        .env("XDG_CACHE_HOME", &cache_home)
+        .assert()
+        .success();
+
+    fs::remove_dir_all(&install_dir).unwrap();
+    dpp()
+        .args(["--world", world_path, "install", "--locked", "--offline"])
+        .env("XDG_CONFIG_HOME", &config_home)
+        .env("XDG_CACHE_HOME", &cache_home)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("installed local:demo 1.0.0"));
+    assert!(install_dir.is_dir());
+    dpp()
+        .args(["--world", world_path, "check"])
+        .env("XDG_CONFIG_HOME", &config_home)
+        .env("XDG_CACHE_HOME", &cache_home)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("ok:"));
+}

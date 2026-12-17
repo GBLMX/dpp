@@ -130,6 +130,21 @@ impl FormatValue {
             },
         }
     }
+
+    pub fn supports_min(self, target: PackFormat) -> bool {
+        target >= self.min()
+    }
+
+    pub fn supports_max(self, target: PackFormat) -> bool {
+        let max = self.max();
+        if target.major() > max.major {
+            return false;
+        }
+        if target.major() < max.major {
+            return true;
+        }
+        max.any_minor || target.minor() <= max.minor
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,6 +177,11 @@ impl LegacyFormats {
                 max_inclusive,
             } => (min_inclusive, max_inclusive),
         }
+    }
+
+    pub fn supports_major(self, major: u32) -> bool {
+        let (min, max) = self.range();
+        (min..=max).contains(&major)
     }
 }
 

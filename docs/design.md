@@ -235,6 +235,8 @@ priority = 20
 
 同一 `id` 出现在多个源时默认报歧义，要求 `source:id`；不静默取第一个源。
 
+求解器只加载 `enabled = true` 的 source,并按 priority/name 排序。`static` 源完整抓取 `index.json`(支持 `https://`、`http://`、`file://`),相对包 URL 按 index 地址解析;索引缓存在 `~/.cache/dpp/metadata/static-<sha512(url)>.json`,在线 TTL 300 秒,`--offline` 忽略 TTL 并只读缓存。候选按目标 `pack_format` 过滤并跳过 `yanked`;依赖优先读取包内 `dpp.toml`,缺失时使用索引 `dependencies`;冲突合并索引与 manifest,`load_weight` 使用索引值。
+
 ### 6.2.1 二期候选：Smithed
 
 - Smithed v2 API 提供 pack/version/`supports`/datapack 下载 URL/精确版本依赖；当前响应未观察到 checksum。

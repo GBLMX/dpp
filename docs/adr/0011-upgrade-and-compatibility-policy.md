@@ -2,7 +2,7 @@
 
 - 状态:Accepted
 - 日期:2026-12-18
-- 实现状态:部分。26.4.1 内置映射、RCON 单帧发送、`source` 配置管理已实现；`--server-root` 读取 `version.json`、Modrinth rate-limit/ETag、Smithed 适配、`cargo-deny` 与依赖大版本升级尚未实现。
+- 实现状态:部分。26.4.1 内置映射、RCON 单帧发送、`source` 配置管理、Modrinth/static 多源候选解析、static index 抓取与 metadata cache 已实现；`--server-root` 读取 `version.json`、Modrinth rate-limit/ETag、Smithed 适配、`cargo-deny` 与依赖大版本升级尚未实现。
 
 ## Context
 
@@ -22,8 +22,8 @@ cachy2 的真实 Fabric 26.4.1 服务端验证暴露出两类问题:
 
 ### 1. 升级按可验证的小步进行，不做一次性大改
 
-- 先发布 `v0.1.2`，包含当前 main 的 `source` 配置管理、26.4.1 映射和 RCON 修复。
-- `v0.2.0` 才做多源/`static` 源接入 solver。
+- 当前 main 已包含 `source` 配置管理、Modrinth/static 多源候选解析、metadata cache、26.4.1 映射和 RCON 修复；下一 patch release 先发布这些兼容增量。
+- `v0.2.0` 继续稳定多源求解并接入 `cache clean` 等后续能力。
 - Rust crate 大版本升级单独分支、单独验证，不与功能版本混合。
 - 每个 release 必须通过 Linux/Windows/macOS CI 和 `--locked` 测试。
 

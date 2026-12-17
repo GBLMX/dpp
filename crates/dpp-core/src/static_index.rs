@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::error::{DppError, DppResult};
 use crate::manifest::{DEFAULT_LOAD_WEIGHT, Dependency};
+use crate::pack_format::PackFormat;
 use crate::pack_manifest::HostSection;
 use crate::pack_meta::{FormatValue, LegacyFormats};
 
@@ -106,6 +107,30 @@ impl StaticIndexPackage {
             }
         }
         Ok(())
+    }
+    pub fn supports_format(&self, target: PackFormat) -> bool {
+        if let (Some(min), Some(max)) = (&self.min_format, &self.max_format) {
+            let (Ok(min), Ok(max)) = (
+                serde_json::from_value::<FormatValue>(min.clone()),
+                serde_json::from_value::<FormatValue>(max.clone()),
+            ) else {
+                return false;
+            };
+            return min.supports_min(target) && max.supports_max(target);
+        }
+        if let Some(supported) = &self.supported_formats {
+            let Ok(supported) = serde_json::from_value::<LegacyFormats>(supported.clone()) else {
+                return false;
+            };
+            return supported.supports_major(target.major());
+        }
+        if let Some(pack_format) = &self.pack_format {
+            let Ok(major) = serde_json::from_value::<u32>(pack_format.clone()) else {
+                return false;
+            };
+            return target.major() == major;
+        }
+        false
     }
 }
 

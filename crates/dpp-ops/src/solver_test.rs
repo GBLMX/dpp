@@ -1,12 +1,13 @@
 use semver::{Version, VersionReq};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::thread;
 
 use dpp_core::{
     DEFAULT_LOAD_WEIGHT, Dependency, IndexFile, IndexPackage, LockFile, LockPackage, PackFormat,
-    WorldManifest, WorldPaths, archive_cache_path, sha512_bytes,
+    SourceConfig, SourceType, SourcesConfig, StaticIndex, StaticIndexPackage, WorldManifest,
+    WorldPaths, archive_cache_path, sha512_bytes,
 };
 use dpp_modrinth::ModrinthClient;
 use zip::CompressionMethod;
@@ -14,7 +15,10 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use super::{add_package, solve_world, update_world};
-use crate::solver::{preferences_from_lock, solve_world_with_preferences};
+use crate::solver::{
+    SolvePreferences, preferences_from_lock, solve_world_with_preferences,
+    solve_world_with_preferences_and_sources,
+};
 
 fn pack_zip(manifest: &str) -> Vec<u8> {
     let cursor = Cursor::new(Vec::new());
@@ -768,4 +772,83 @@ version = "1.0.0"
     let _ = std::fs::remove_file(archive_cache_path(&a2_sha));
     let _ = std::fs::remove_file(archive_cache_path(&a1_sha));
     let _ = std::fs::remove_file(archive_cache_path(&b_sha));
+}
+
+#[test]
+fn resolves_static_source_candidate() {
+    let archive_bytes = pack_zip(
+        r#"
+[package]
+id = "test:demo"
+version = "1.0.0"
+"#,
+    );
+    let sha512 = sha512_bytes(&archive_bytes);
+    let directory = tempfile::tempdir().unwrap();
+    let archive_path = directory.path().join("demo.zip");
+    std::fs::write(&archive_path, &archive_bytes).unwrap();
+    let archive_url = reqwest::Url::from_file_path(&archive_path)
+        .unwrap()
+        .to_string();
+    let package = StaticIndexPackage {
+        id: "local:demo".to_owned(),
+        version: "1.0.0".to_owned(),
+        url: archive_url,
+        sha512: sha512.clone(),
+        size: archive_bytes.len() as u64,
+        mc_versions: Vec::new(),
+        min_format: Some(serde_json::json!([121, 0])),
+        max_format: Some(serde_json::json!([121, 0])),
+        pack_format: None,
+        supported_formats: None,
+        dependencies: BTreeMap::new(),
+        conflicts: BTreeMap::new(),
+        host: Default::default(),
+        load_weight: 20,
+        yanked: false,
+        published_at: None,
+    };
+    let index = StaticIndex {
+        packages: vec![package],
+    };
+    let index_path = directory.path().join("index.json");
+    std::fs::write(&index_path, index.to_json_pretty().unwrap()).unwrap();
+    let index_url = reqwest::Url::from_file_path(&index_path)
+        .unwrap()
+        .to_string();
+    let cache_path = crate::static_source::static_index_cache_path(&index_url);
+    let _ = std::fs::remove_file(&cache_path);
+
+    let config = SourcesConfig {
+        source: vec![SourceConfig::new(
+            "private",
+            SourceType::Static,
+            Some(index_url.clone()),
+            10,
+            true,
+        )],
+    };
+    let client = ModrinthClient::with_base_url("http://127.0.0.1:9/v2", "dpp-static-test").unwrap();
+    let mut manifest = WorldManifest::default();
+    manifest
+        .dependencies
+        .insert("local:demo".to_owned(), Dependency::Version("*".to_owned()));
+    let preferences = SolvePreferences::default();
+    let solved = solve_world_with_preferences_and_sources(
+        &manifest,
+        "26.3",
+        PackFormat::new(121, 0),
+        &client,
+        &preferences,
+        &config,
+    )
+    .unwrap();
+    assert_eq!(solved.len(), 1);
+    assert_eq!(solved[0].source, "local:demo");
+    assert_eq!(solved[0].source_name, "private");
+    assert_eq!(solved[0].load_weight, 20);
+    assert_eq!(solved[0].version.version_number, "1.0.0");
+
+    let _ = std::fs::remove_file(cache_path);
+    let _ = std::fs::remove_file(archive_cache_path(&sha512));
 }

@@ -1,21 +1,23 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
+use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use dpp_core::{
-    DEFAULT_LOAD_WEIGHT, Dependency, ExtractedFile, HostProfile, IndexFile, IndexFileEntry,
-    IndexPackage, LockFile, LockPackage, PackFormat, PackManifest, WorldManifest, WorldPaths,
-    archive_cache_path, extract_zip, inspect_zip, sha512_file,
+    Dependency, ExtractedFile, HostProfile, IndexFile, IndexFileEntry, IndexPackage, LockFile,
+    LockPackage, PackFormat, PackManifest, WorldManifest, WorldPaths, archive_cache_path,
+    extract_zip, inspect_zip, sha512_bytes, sha512_file,
 };
 use dpp_modrinth::{Hashes, ModrinthClient, ProjectVersion, VersionFile};
-use tempfile::TempDir;
+use tempfile::{NamedTempFile, TempDir};
 mod apply;
 mod config;
 mod integrity;
 mod journal;
 mod order;
 mod rcon;
+mod static_source;
 
 pub use apply::{ApplyOptions, ApplyReport, StagedPlanStatus, apply_world, staged_plan_status};
 pub use config::{
@@ -73,6 +75,8 @@ pub struct AddReport {
 
 struct SelectedVersion {
     project: String,
+    source_name: String,
+    load_weight: u16,
     version: ProjectVersion,
     file: VersionFile,
     archive: PathBuf,
@@ -132,13 +136,18 @@ pub fn add_package(
 
             for package in selected {
                 ensure_host_preflight(package.manifest.as_ref(), host)?;
-                let old_lock = lock
-                    .packages
-                    .iter()
-                    .find(|locked| locked.id == package.source && locked.source == "modrinth");
+                let old_lock = lock.packages.iter().find(|locked| {
+                    locked.id == package.source && locked.source == package.source_name
+                });
                 let install_name = match old_lock {
                     Some(locked) => locked.install_name.clone(),
-                    None => choose_install_name(&package.source, &lock, &index)?,
+                    None => choose_install_name(
+                        &package.source,
+                        &package.source_name,
+                        package.load_weight,
+                        &lock,
+                        &index,
+                    )?,
                 };
                 let lock_package = if let Some(locked) = old_lock
                     && selected_matches_lock(&package, locked)
@@ -149,6 +158,8 @@ pub fn add_package(
                 } else {
                     let selected = SelectedVersion {
                         project: package.source.clone(),
+                        source_name: package.source_name.clone(),
+                        load_weight: package.load_weight,
                         version: package.version.clone(),
                         file: package.file.clone(),
                         archive: package.archive.clone(),
@@ -202,9 +213,17 @@ pub fn add_package(
 
             for package in solve_world(&manifest, mc_version, target, client)? {
                 ensure_host_preflight(package.manifest.as_ref(), host)?;
-                let install_name = choose_install_name(&package.source, &lock, &index)?;
+                let install_name = choose_install_name(
+                    &package.source,
+                    &package.source_name,
+                    package.load_weight,
+                    &lock,
+                    &index,
+                )?;
                 let selected = SelectedVersion {
                     project: package.source,
+                    source_name: package.source_name,
+                    load_weight: package.load_weight,
                     version: package.version,
                     file: package.file,
                     archive: package.archive,
@@ -236,15 +255,16 @@ pub fn add_package(
         &new_lock,
         &new_index,
     )?;
+    let locator = project_locator(project);
     let package = installed
         .iter()
-        .find(|package| package.id == project)
+        .find(|package| package.id == project || package.id == locator)
         .cloned()
         .or_else(|| {
             new_lock
                 .packages
                 .iter()
-                .find(|package| package.id == project && package.source == "modrinth")
+                .find(|package| package.id == project || package.id == locator)
                 .map(|package| InstalledPackage {
                     id: package.id.clone(),
                     version: package.version_number.clone(),
@@ -357,10 +377,16 @@ pub fn remove_package(world: &WorldPaths, project: &str, stage: bool) -> Result<
 }
 
 fn find_lock_package<'a>(lock: &'a LockFile, dependency: &str) -> Option<&'a LockPackage> {
-    lock.packages.iter().find(|package| {
+    if let Some(package) = lock.packages.iter().find(|package| {
         package.id == dependency
             || package.package_id.as_deref() == Some(dependency)
             || package.install_name == dependency
+    }) {
+        return Some(package);
+    }
+    let (source, id) = dependency.split_once(':')?;
+    lock.packages.iter().find(|package| {
+        package.source == source && (package.id == id || package.package_id.as_deref() == Some(id))
     })
 }
 
@@ -504,9 +530,17 @@ pub fn install_world_with_options(
 
         for package in solve_world(&manifest, mc_version, target, client)? {
             ensure_host_preflight(package.manifest.as_ref(), host)?;
-            let install_name = choose_install_name(&package.source, &lock, &index)?;
+            let install_name = choose_install_name(
+                &package.source,
+                &package.source_name,
+                package.load_weight,
+                &lock,
+                &index,
+            )?;
             let selected = SelectedVersion {
                 project: package.source,
+                source_name: package.source_name,
+                load_weight: package.load_weight,
                 version: package.version,
                 file: package.file,
                 archive: package.archive,
@@ -594,9 +628,17 @@ pub fn update_world(
 
     for package in solve_world(&manifest, mc_version, target, client)? {
         ensure_host_preflight(package.manifest.as_ref(), host)?;
-        let install_name = choose_install_name(&package.source, &old_lock, &index)?;
+        let install_name = choose_install_name(
+            &package.source,
+            &package.source_name,
+            package.load_weight,
+            &old_lock,
+            &index,
+        )?;
         let selected = SelectedVersion {
             project: package.source.clone(),
+            source_name: package.source_name,
+            load_weight: package.load_weight,
             version: package.version,
             file: package.file,
             archive: package.archive,
@@ -703,6 +745,40 @@ fn ensure_cached_with_mode(
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create cache directory {}", parent.display()))?;
     }
+    if let Some(local_path) = static_source::file_url_path(&file.url) {
+        let bytes = fs::read(&local_path)
+            .with_context(|| format!("failed to read {}", local_path.display()))?;
+        if file.size != 0 && bytes.len() as u64 != file.size {
+            bail!(
+                "archive size mismatch for {}: expected {}, got {}",
+                file.url,
+                file.size,
+                bytes.len()
+            );
+        }
+        let actual = sha512_bytes(&bytes);
+        if actual != sha512 {
+            bail!(
+                "archive sha512 mismatch for {}: expected {sha512}, got {actual}",
+                file.url
+            );
+        }
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let mut temporary = NamedTempFile::new_in(parent).map_err(|source| {
+            anyhow::anyhow!(
+                "failed to create temporary cache file in {}: {source}",
+                parent.display()
+            )
+        })?;
+        temporary
+            .write_all(&bytes)
+            .with_context(|| format!("failed to write {}", path.display()))?;
+        temporary
+            .persist(&path)
+            .map_err(|error| error.error)
+            .with_context(|| format!("failed to persist {}", path.display()))?;
+        return Ok(path);
+    }
     client
         .download_file(file, &path)
         .with_context(|| format!("failed to download {}", file.url))?;
@@ -768,7 +844,7 @@ fn prepare_selected(
         package_id: manifest
             .as_ref()
             .map(|manifest| manifest.package.id.clone()),
-        source: "modrinth".to_owned(),
+        source: selected.source_name.clone(),
         project_id: Some(selected.version.project_id.clone()),
         version_id: Some(selected.version.id.clone()),
         version_number: selected.version.version_number.clone(),
@@ -780,7 +856,7 @@ fn prepare_selected(
         file_name: Some(selected.file.filename.clone()),
         manifest_hash,
         install_name: install_name.to_owned(),
-        load_weight: DEFAULT_LOAD_WEIGHT,
+        load_weight: selected.load_weight,
     };
     let index = index_package(&lock, files);
 
@@ -1154,13 +1230,8 @@ fn check_lock_covers_other_direct_dependencies(
     lock: &LockFile,
     excluded: &str,
 ) -> Result<()> {
-    let locked: BTreeSet<&str> = lock
-        .packages
-        .iter()
-        .map(|package| package.id.as_str())
-        .collect();
     for dependency in manifest.dependencies.keys() {
-        if dependency.as_str() != excluded && !locked.contains(dependency.as_str()) {
+        if dependency.as_str() != excluded && find_lock_package(lock, dependency).is_none() {
             bail!("lock is missing direct dependency {dependency}; run dpp install");
         }
     }
@@ -1199,32 +1270,52 @@ fn validate_install_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn choose_install_name(project: &str, lock: &LockFile, index: &IndexFile) -> Result<String> {
-    if let Some(package) = lock.packages.iter().find(|package| package.id == project) {
+fn project_locator(project: &str) -> String {
+    if let Some((prefix, rest)) = project.split_once(':')
+        && let Ok(config) = dpp_core::SourcesConfig::load_default()
+        && config
+            .source
+            .iter()
+            .any(|source| source.enabled && source.name == prefix)
+    {
+        return rest.to_owned();
+    }
+    project.to_owned()
+}
+
+fn choose_install_name(
+    project: &str,
+    source_name: &str,
+    load_weight: u16,
+    lock: &LockFile,
+    index: &IndexFile,
+) -> Result<String> {
+    if let Some(package) = lock
+        .packages
+        .iter()
+        .find(|package| package.id == project && package.source == source_name)
+    {
         validate_install_name(&package.install_name)?;
         return Ok(package.install_name.clone());
     }
-    if let Some(package) = index.find(project, "modrinth") {
+    if let Some(package) = index.find(project, source_name) {
         validate_install_name(&package.install_name)?;
         return Ok(package.install_name.clone());
     }
 
-    let name = make_install_name(project);
-    let collision = lock
-        .packages
-        .iter()
-        .any(|package| package.install_name == name && package.id != project)
-        || index
-            .packages
-            .iter()
-            .any(|package| package.install_name == name && package.id != project);
+    let name = make_install_name(project, load_weight);
+    let collision = lock.packages.iter().any(|package| {
+        package.install_name == name && !(package.id == project && package.source == source_name)
+    }) || index.packages.iter().any(|package| {
+        package.install_name == name && !(package.id == project && package.source == source_name)
+    });
     if collision {
         bail!("install name {name} is already in use");
     }
     Ok(name)
 }
 
-fn make_install_name(project: &str) -> String {
+fn make_install_name(project: &str, load_weight: u16) -> String {
     let base = project.rsplit('/').next().unwrap_or(project);
     let mut sanitized = String::with_capacity(base.len());
     for character in base.chars() {
@@ -1237,9 +1328,9 @@ fn make_install_name(project: &str) -> String {
     }
     let sanitized: String = sanitized.chars().take(48).collect();
     if sanitized.is_empty() {
-        format!("{DEFAULT_LOAD_WEIGHT:04}_pack")
+        format!("{load_weight:04}_pack")
     } else {
-        format!("{DEFAULT_LOAD_WEIGHT:04}_{sanitized}")
+        format!("{load_weight:04}_{sanitized}")
     }
 }
 
@@ -1334,7 +1425,7 @@ fn create_staging(world: &WorldPaths) -> Result<TempDir> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dpp_core::HostKind;
+    use dpp_core::{DEFAULT_LOAD_WEIGHT, HostKind};
 
     fn test_package(id: &str, install_name: &str) -> LockPackage {
         LockPackage {
@@ -1376,8 +1467,8 @@ mod tests {
 
     #[test]
     fn install_names_are_sanitized() {
-        assert_eq!(make_install_name("my pack"), "0050_my_pack");
-        assert_eq!(make_install_name("../../evil"), "0050_evil");
+        assert_eq!(make_install_name("my pack", 50), "0050_my_pack");
+        assert_eq!(make_install_name("../../evil", 50), "0050_evil");
         validate_install_name("0050_pack").unwrap();
         assert!(validate_install_name("../evil").is_err());
         assert!(validate_install_name("a/b").is_err());

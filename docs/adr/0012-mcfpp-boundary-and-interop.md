@@ -2,7 +2,7 @@
 
 - 状态:Accepted
 - 日期:2026-12-18
-- 实现状态:未实现 MCFPP 集成;当前只确定产品边界、学习范围和互操作约束。dpp `source` 配置管理已实现，但 solver 仍只接入 Modrinth，`static` 源求解尚未实现。
+- 实现状态:未实现 MCFPP 集成;当前只确定产品边界、学习范围和互操作约束。dpp `source` 配置管理、Modrinth/static 源候选解析、static index 抓取与 metadata cache 已实现。
 
 ## Context
 
@@ -14,7 +14,7 @@ MCFPP 是一个用 Kotlin 实现的数据包编程语言和编译器，当前版
 - 预编译 MCFPP 库格式、source semantics、runtime ABI 和库提交/审查流程;
 - `0.2.0` 起支持引用原版数据包/资源包，并按目标 Minecraft 版本处理 overlay。
 
-这些能力与 dpp 有局部重叠:依赖声明、lock、`--locked`/`--offline`、仓库绑定和版本/overlay 处理。但 dpp 的职责不同:它管理 Minecraft 世界中的已有数据包，负责 lock/index、完整性、原子安装、`apply`、RCON 验证和回滚。dpp 当前 solver 仍只使用 Modrinth；`source` 配置管理不代表 `static` 源已接入求解。
+这些能力与 dpp 有局部重叠:依赖声明、lock、`--locked`/`--offline`、仓库绑定和版本/overlay 处理。但 dpp 的职责不同:它管理 Minecraft 世界中的已有数据包，负责 lock/index、完整性、原子安装、`apply`、RCON 验证和回滚。dpp solver 已接入 Modrinth 与 `static` 源;MCFPP 的库依赖图仍不进入 dpp 世界求解。
 
 ## Decision
 
@@ -22,7 +22,7 @@ MCFPP 是一个用 Kotlin 实现的数据包编程语言和编译器，当前版
 
 - **MCFPP 负责作者侧**:源码语言、编译、优化、标准库、MCFPP 库依赖和库发布。
 - **dpp 负责世界侧**:已有数据包的来源解析、锁定、下载缓存、完整性检查、原子安装、加载顺序报告、apply/RCON 验证和回滚。
-- 两者通过**标准数据包产物**互操作:例如 MCFPP/Beet 构建出普通 datapack 目录或 zip。dpp 可直接 `inspect` 已有 zip；缺少 `dpp.toml` 的目录需经薄适配生成 `dpp.toml` 后才能使用 `build-pack`，否则只能按普通 zip 处理。`static` 源和世界安装仍需把 static 源接入 solver；当前 solver 只使用 Modrinth。
+- 两者通过**标准数据包产物**互操作:例如 MCFPP/Beet 构建出普通 datapack 目录或 zip。dpp 可直接 `inspect` 已有 zip；缺少 `dpp.toml` 的目录需经薄适配生成 `dpp.toml` 后才能使用 `build-pack`，否则只能按普通 zip 处理。`static` 源和世界安装通过已接入的 source resolver 进入 dpp;MCFPP 自身不参与解析。
 
 ### 2. 不嵌入 MCFPP 编译器或库格式
 
@@ -54,7 +54,7 @@ MCFPP 是一个用 Kotlin 实现的数据包编程语言和编译器，当前版
 
 ### 6. 当前优先级不变
 
-- 先完成 `source` 配置到 solver 的接入，支持 Modrinth 与 `static` 源；在此之前不得在文档或对比中声称 dpp 已支持多源求解。
+- `source` 配置到 solver 的接入已完成,支持 Modrinth 与 `static` 源;后续不得在文档或对比中混淆“source 配置管理”与“solver 已接入”的旧状态。
 - `static` 源保持 dpp 自有 JSON + sha512 协议，不采用 MCFPP/Maven 库格式。
 - MCFPP 仅作为作者工具链的上游参考和产物来源;不进入 dpp 的运行时依赖。
 
@@ -63,7 +63,7 @@ MCFPP 是一个用 Kotlin 实现的数据包编程语言和编译器，当前版
 - dpp 保持纯 Rust 单二进制、无 JVM/Gradle 依赖和 datapack-only 边界。
 - MCFPP 可以独立演进语言和库 ABI，不会破坏 dpp 的发布或求解。
 - MCFPP 编译产物可以通过标准数据包路径进入 dpp，但 MCFPP 库依赖图与 dpp 世界数据包图不混合。
-- 静态源/multi-source 求解仍需单独实现;当前对比和文档必须区分“source 配置管理”与“solver 已接入”。
+- MCFPP 库/MNI/编译器集成仍需单独实现;static/multi-source 求解已接入 dpp solver,继续绑定 dpp 自有 JSON + sha512 协议。
 - GPL-3.0 与 MIT/Apache-2.0 的边界明确，避免许可证污染。
 
 ## Alternatives considered

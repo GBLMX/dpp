@@ -10,6 +10,7 @@ license.workspace = true
 anyhow.workspace = true
 dpp-core = { path = "../dpp-core" }
 dpp-modrinth = { path = "../dpp-modrinth" }
+reqwest.workspace = true
 pubgrub.workspace = true
 semver.workspace = true
 serde.workspace = true

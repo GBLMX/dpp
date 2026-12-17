@@ -386,6 +386,7 @@ dependencies = [
  "dpp-core",
  "dpp-modrinth",
  "pubgrub",
+ "reqwest",
  "semver",
  "serde",
  "serde_json",
