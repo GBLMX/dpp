@@ -12,6 +12,7 @@ dpp 的定位是**数据包消费者/部署管理器**，不是作者工具链�
 
 | MC | data pack format |
 |---|---|
+| 26.4.1 | 129.0 |
 | 26.3 | 121.0 |
 | 26.2 | 107.1 |
 | 26.1 | 101.1 |
@@ -34,7 +35,7 @@ dpp 的定位是**数据包消费者/部署管理器**，不是作者工具链�
 - 26.x 使用 calver；数据包从 1.13 才开始，dpp 最低支持 1.13（format 4）。
 - 1.21.9+（data format ≥82）：`pack.mcmeta` 用 `min_format`/`max_format`，支持 major.minor。
 - 更早的包用 `pack_format` / `supported_formats`；只为兼容 <82 保留。
-- 26.3/26.2/26.1 的值已用 Mojang 官方 client jar 内 `version.json` 的 `pack_version.data_major/data_minor` 复核。
+- 26.4.1/26.3/26.2/26.1 的值已用 Mojang 官方 client/server jar 内 `version.json` 的 `pack_version.data_major/data_minor` 复核。
 
 `pack.mcmeta` 规则：
 

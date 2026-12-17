@@ -118,13 +118,17 @@ impl RconClient {
         String::from_utf8(body).context("RCON response is not valid UTF-8")
     }
 
+    // Minecraft's RCON server can close the connection when the length field
+    // and payload arrive in separate TCP segments; always write one frame.
     fn write_packet(&mut self, id: i32, kind: i32, body: &[u8]) -> Result<()> {
         let length = i32::try_from(body.len() + 10).context("RCON packet is too large")?;
-        self.stream.write_all(&length.to_le_bytes())?;
-        self.stream.write_all(&id.to_le_bytes())?;
-        self.stream.write_all(&kind.to_le_bytes())?;
-        self.stream.write_all(body)?;
-        self.stream.write_all(&[0, 0])?;
+        let mut packet = Vec::with_capacity(body.len() + 14);
+        packet.extend_from_slice(&length.to_le_bytes());
+        packet.extend_from_slice(&id.to_le_bytes());
+        packet.extend_from_slice(&kind.to_le_bytes());
+        packet.extend_from_slice(body);
+        packet.extend_from_slice(&[0, 0]);
+        self.stream.write_all(&packet)?;
         self.stream.flush()?;
         Ok(())
     }

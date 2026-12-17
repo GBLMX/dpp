@@ -15,6 +15,7 @@ use crate::pack_format::PackFormat;
 /// Keep this table in sync with `docs/research-datapack.md`. Snapshots are
 /// resolved from the installed client/server `version.json` instead.
 const RELEASE_FORMATS: &[(&str, u32, u32)] = &[
+    ("26.4.1", 129, 0),
     ("26.3", 121, 0),
     ("26.2", 107, 1),
     ("26.1.2", 101, 1),
@@ -250,6 +251,10 @@ mod tests {
 
     #[test]
     fn maps_release_versions() {
+        assert_eq!(
+            pack_format_for_release("26.4.1"),
+            Some(PackFormat::new(129, 0))
+        );
         assert_eq!(
             pack_format_for_release("26.3"),
             Some(PackFormat::new(121, 0))
