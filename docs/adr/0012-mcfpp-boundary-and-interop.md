@@ -22,14 +22,14 @@ MCFPP 是一个用 Kotlin 实现的数据包编程语言和编译器，当前版
 
 - **MCFPP 负责作者侧**:源码语言、编译、优化、标准库、MCFPP 库依赖和库发布。
 - **dpp 负责世界侧**:已有数据包的来源解析、锁定、下载缓存、完整性检查、原子安装、加载顺序报告、apply/RCON 验证和回滚。
-- 两者通过**标准数据包产物**互操作:例如 MCFPP/Beet 构建出普通 datapack 目录或 zip，dpp 再通过 `inspect`/`build-pack`/静态源/世界安装管理它。
+- 两者通过**标准数据包产物**互操作:例如 MCFPP/Beet 构建出普通 datapack 目录或 zip。dpp 可直接 `inspect` 已有 zip；缺少 `dpp.toml` 的目录需经薄适配生成 `dpp.toml` 后才能使用 `build-pack`，否则只能按普通 zip 处理。`static` 源和世界安装仍需把 static 源接入 solver；当前 solver 只使用 Modrinth。
 
 ### 2. 不嵌入 MCFPP 编译器或库格式
 
 - dpp 不嵌入 JDK 25、Kotlin、Gradle、MNI 或 MCFPP 编译器。
 - dpp 不解析 `bin.mclib`、MCFPP 库二进制、AST、source semantics 或 compiler bridge 协议。
 - MCFPP 的 MCFPP 库不是普通世界数据包；dpp 不把它当作可直接安装的 datapack。
-- 如果未来需要从 MCFPP 工程获取产物，只做薄适配:读取其构建输出中的标准数据包，不解释 MCFPP 语言或库内部格式。
+- 如果未来需要从 MCFPP 工程获取产物，只做薄适配:读取其构建输出中的标准数据包，必要时生成 `dpp.toml`/zip 后交给 dpp，不解释 MCFPP 语言或库内部格式。
 
 ### 3. MCFPP 的版本/overlay 能力不复制到 dpp
 
