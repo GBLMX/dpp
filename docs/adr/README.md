@@ -16,6 +16,7 @@
 | [0008](0008-toolchain-and-seed.md) | 与 Beet/Smithed 互补，种子库后置 | Accepted | 已实现：`stdlib/`、`dpp new`、`dpp build-pack` |
 | [0009](0009-offline-and-locked-boundary.md) | 严格安装模式只覆盖 install | Superseded by 0010 for add/update | `install --locked/--offline` 已实现 |
 | [0010](0010-metadata-cache-and-offline-resolution.md) | 版本元数据缓存与离线求解 | Accepted | 已实现 `add/update --offline`、metadata cache 与 TTL |
+| [0011](0011-upgrade-and-compatibility-policy.md) | 渐进式升级、版本来源优先级与真实服务器验证 | Accepted | 部分：26.4.1 映射、RCON 单帧、source 配置已实现；server-root jar 检测、rate-limit、Smithed 与依赖升级未实现 |
 
 ## 约定
 
