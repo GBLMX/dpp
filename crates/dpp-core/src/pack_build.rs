@@ -409,6 +409,7 @@ mod tests {
     use super::*;
     use crate::pack_archive::inspect_zip;
     use crate::pack_format::PackFormat;
+    use crate::static_index::StaticIndex;
 
     fn source_pack() -> tempfile::TempDir {
         let directory = tempfile::tempdir().unwrap();
@@ -450,6 +451,11 @@ mod tests {
         assert_eq!(first.sha512, second.sha512);
         assert_eq!(first.index_entry["id"], "local:demo");
         assert!(first.index_entry["sha512"].as_str().unwrap() == first.sha512);
+        let static_index = StaticIndex::from_json_str(
+            &serde_json::to_string(&vec![first.index_entry.clone()]).unwrap(),
+        )
+        .unwrap();
+        assert!(static_index.find("local:demo", "0.1.0").is_some());
         inspect_zip(&first.path, PackFormat::new(121, 0)).unwrap();
 
         let file = File::open(&first.path).unwrap();

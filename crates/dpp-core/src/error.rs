@@ -36,6 +36,15 @@ pub enum DppError {
     #[error("source not found: {0}")]
     SourceMissing(String),
 
+    #[error("failed to parse static source index: {source}")]
+    StaticIndexJson {
+        #[source]
+        source: serde_json::Error,
+    },
+
+    #[error("invalid static source index: {reason}")]
+    StaticIndexInvalid { reason: String },
+
     #[error("failed to determine current directory: {source}")]
     CurrentDir {
         #[source]

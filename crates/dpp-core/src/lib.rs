@@ -23,6 +23,7 @@ pub mod pack_meta;
 pub mod paths;
 pub mod protocol;
 pub mod source;
+pub mod static_index;
 
 pub use applied::AppliedFile;
 pub use error::{DppError, DppResult};
@@ -57,3 +58,4 @@ pub use protocol::{
     MAX_PAYLOAD_BYTES, PROTOCOL_ID, ProtocolError,
 };
 pub use source::{DEFAULT_SOURCE_PRIORITY, SourceConfig, SourceType, SourcesConfig};
+pub use static_index::{StaticIndex, StaticIndexPackage};

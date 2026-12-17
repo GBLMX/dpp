@@ -59,6 +59,12 @@ pub struct HostSection {
     pub forbids: Vec<String>,
 }
 
+impl HostSection {
+    pub fn is_empty(&self) -> bool {
+        self.requires.is_empty() && self.forbids.is_empty()
+    }
+}
+
 impl PackManifest {
     pub fn from_toml_str(text: &str, path: &Path) -> DppResult<Self> {
         let manifest = toml::from_str::<Self>(text).map_err(|source| DppError::TomlRead {
